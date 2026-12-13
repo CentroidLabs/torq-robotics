@@ -1,0 +1,55 @@
+{
+  "name": "@torq-robotics/sdk",
+  "version": "0.1.0",
+  "description": "Open robotics & AI experiment logging SDK — route runs, metrics, events, and artifacts locally or to the Torq web app",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "torq": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "robotics",
+    "experiment-tracking",
+    "telemetry",
+    "mcap",
+    "lerobot",
+    "torq"
+  ],
+  "homepage": "https://github.com/CentroidLabs/torq-robotics",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CentroidLabs/torq-robotics.git",
+    "directory": "ts"
+  },
+  "bugs": {
+    "url": "https://github.com/CentroidLabs/torq-robotics/issues"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm build && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

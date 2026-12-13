@@ -8,6 +8,15 @@ dist/
 build/
 *.whl
 
+# Node / TypeScript
+node_modules/
+ts/dist/
+*.tsbuildinfo
+*.tgz
+
+# Local Torq runs
+.torq/
+
 # Virtual environments
 .venv/
 venv/
@@ -34,18 +43,3 @@ Thumbs.db
 
 # Claude Code
 .claude/
-
-# BMAD
-_bmad/
-_bmad-output/
-
-# Research / videos
-research/
-
-# PRD artifacts
-prd.md
-prd.yml
-prd-validation-report.md
-
-# DEMOs
-demos/

@@ -4,69 +4,154 @@
 
 <p align="center">
   <a href="https://github.com/CentroidLabs/torq-robotics/actions/workflows/ci.yml"><img src="https://github.com/CentroidLabs/torq-robotics/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/node-20%2B-brightgreen" alt="Node 20+">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/CentroidLabs/torq-robotics" alt="License"></a>
 </p>
 
 ---
 
-**Torq** turns raw robot recordings into training-ready datasets in 5 lines of Python.
+# `torq-robotics`
+
+Open-source MIT SDK (Python + TypeScript) for logging robotics & AI experiments **locally**, directly to the **Torq web app**, or in **offline-first hybrid mode** — with zero runtime dependencies, content-addressed artifact storage, safe MCAP & LeRobot metadata inspection, and zero-loss async batching.
+
+## Modes
+
+| Mode | Behavior | Ideal For |
+| --- | --- | --- |
+| `local` | Writes atomically to `.torq/runs/<id>/` + content-addressed `.torq/cas/`. Zero network, zero server. | Robots, air-gapped labs, laptops |
+| `cloud` | Streams non-blocking batched metrics, events, and artifact metadata directly to Torq API `/v1/*` with retry & re-queue. | GPU clusters, managed training |
+| `hybrid` | Writes durably to local disk first, then asynchronously replicates to Torq API (degrades gracefully offline). | Field robots & intermittent Wi-Fi |
+
+---
+
+## Python SDK (`torq-robotics`)
+
+Zero runtime dependencies (`pip install torq-robotics`):
 
 ```python
-import torq as tq
+import torq_robotics as torq
 
-episodes = tq.ingest("./recordings/")           # MCAP, LeRobot, HDF5
-tq.quality.score(episodes)                       # smoothness + consistency + completeness
-dataset  = tq.compose(episodes, task="pick_place", quality_min=0.7)
-loader   = tq.DataLoader(dataset, batch_size=32) # PyTorch-ready
+# Local (offline), cloud, or hybrid mode:
+with torq.start_run(
+    project="manipulation",
+    name="act-pick-place-v1",
+    mode="hybrid",          # "local" | "cloud" | "hybrid"
+    local_dir=".torq",
+    server_url="http://localhost:8000",
+    params={"lr": 1e-4, "chunk_size": 50},
+) as run:
+    for step in range(100):
+        run.log({"loss": 1.0 / (step + 1), "success_rate": step / 100.0}, step=step)
+    run.event("Checkpoint saved", level="info")
+    run.log_artifact("./episode_000.mcap", role="rollout", kind="robotics.mcap", name="episode-000")
+    run.summary({"final_success_rate": 0.92})
 ```
 
-## Why Torq?
+Optional extras: `pip install "torq-robotics[mcap]"` for deep MCAP message inspection. Built-in integrations live in `torq_robotics.integrations` (MCAP, LeRobot, HuggingFace Trainer).
 
-Robot learning teams spend more time wrangling data than training models. Recordings arrive in different formats, quality varies wildly, and composing the right training mix is manual and error-prone.
+---
 
-Torq provides a single pipeline: **ingest** any format, **score** quality automatically, **compose** balanced datasets, and **serve** them directly to PyTorch.
+## TypeScript SDK (`@torq-robotics/sdk`)
 
-## Supported Formats
+Zero runtime dependencies (`npm install @torq-robotics/sdk`):
 
-| Format | Source | Status |
-|--------|--------|--------|
-| [MCAP](https://mcap.dev) | ROS 2 bag recordings | Supported |
-| [LeRobot](https://github.com/huggingface/lerobot) | HuggingFace LeRobot v3.0 datasets | Supported |
-| [HDF5](https://robomimic.github.io/) | Robomimic-style demonstration files | Supported |
+```ts
+import { withRun } from '@torq-robotics/sdk';
+
+// 1. Local mode (100% offline)
+await withRun(
+  {
+    project: 'manipulation',
+    name: 'act-pick-place-v1',
+    mode: 'local',
+    localDir: '.torq',
+    params: { lr: 1e-4, chunk_size: 50 },
+    tags: ['so100', 'act'],
+    telemetry: true,
+  },
+  async (run) => {
+    for (let step = 0; step < 100; step++) {
+      run.log({ loss: 1 / (step + 1), success_rate: step / 100 }, step);
+    }
+    run.event('Evaluation complete', 'info', { episodes: 20 });
+    await run.logArtifact('./episode_000.mcap', {
+      role: 'rollout',
+      kind: 'robotics.mcap',
+      name: 'episode-000',
+    });
+    await run.summary({ final_success_rate: 0.92 });
+  },
+);
+```
+
+### Cloud & Hybrid Modes (TypeScript)
+
+```ts
+import { startRun, syncLocalRuns } from '@torq-robotics/sdk';
+
+// Cloud mode
+const cloudRun = await startRun({
+  project: 'manipulation',
+  name: 'policy-train-gpu',
+  mode: 'cloud',
+  serverUrl: process.env.TORQ_URL ?? 'http://localhost:8000',
+  apiKey: process.env.TORQ_API_KEY,
+});
+cloudRun.log({ loss: 0.14 }, 1);
+await cloudRun.finish({ status: 'succeeded', summary: { loss: 0.14 } });
+
+// Offline-first hybrid mode
+const robotRun = await startRun({
+  project: 'field-trials',
+  name: 'warehouse-nav-04',
+  mode: 'hybrid',
+  localDir: '.torq',
+  serverUrl: 'https://torq.example.com',
+  apiKey: process.env.TORQ_API_KEY,
+});
+robotRun.log({ 'ctrl/tracking_err_m': 0.018 }, 0);
+await robotRun.finish();
+
+// Later, sync any offline local runs to Torq:
+const report = await syncLocalRuns('.torq', {
+  serverUrl: 'http://localhost:8000',
+  apiKey: process.env.TORQ_API_KEY,
+});
+```
+
+---
 
 ## CLI
 
 ```bash
-tq ingest ./recordings/          # auto-detect format, ingest to local store
-tq list                          # list all ingested episodes
-tq info ep_0001                  # detailed episode metadata
-tq export ./out/ --format lerobot  # export to LeRobot format
+# List local runs stored under .torq/runs
+torq runs --dir .torq
+
+# Push unsynced local runs to the Torq web app (idempotent via .synced.json)
+torq sync --dir .torq --url http://localhost:8000 --api-key "$TORQ_API_KEY"
+
+# Inspect MCAP recordings, LeRobot datasets, or arbitrary artifacts + SHA-256 digest
+torq inspect ./episode_000.mcap --json
+torq inspect ./lerobot_dataset/ --json
 ```
 
-## Quality Scoring
+## Repository Layout
 
-Every episode is scored across three dimensions:
-
-- **Smoothness** — jerk-based trajectory analysis (are motions fluid?)
-- **Consistency** — action autocorrelation (is the policy decisive?)
-- **Completeness** — task completion heuristics (did it finish the job?)
-
-Scores combine into a weighted `overall` score (0.0 - 1.0) used for filtering and dataset composition.
-
-## Architecture
-
-```
-torq.ingest     →  Episode  →  torq.quality.score  →  torq.compose  →  torq.DataLoader
-  (MCAP/LR/H5)    (unified)      (score & filter)     (balance/mix)     (PyTorch)
+```text
+python/   torq-robotics       Zero-dependency Python SDK + MCAP/LeRobot/HF integrations
+ts/       @torq-robotics/sdk  Zero-dependency TypeScript/Node SDK + `torq` CLI
 ```
 
-The `Episode` dataclass is the universal container — all formats ingest into it, all downstream tools consume it. No conversions, no adapters.
+*(The earlier v0.1.0a1 Python data-curation prototype is archived on the `legacy-v0.1` branch and `v0.1.0-legacy` tag.)*
 
-## Contributing
+## Security & Reliability Guarantees
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, and guidelines.
+- **Byte-for-byte cross-language digests**: Content-addressed manifests match across TypeScript, Python, and the Torq server.
+- **Symlink & path-traversal hardening**: Rejects out-of-root symlinks, detects `(dev, ino)` symlink cycles, validates every digest against `^sha256:[0-9a-f]{64}$`, and enforces strict root containment.
+- **Zero-loss buffered streaming**: Bounded in-memory queue with exponential backoff retries and re-queue on transient 429/5xx/network failures.
+- **Credential scrubbing**: Automatically strips embedded credentials from git remote URLs (`https://user:token@host` -> `https://host`) before recording code provenance.
 
 ## License
 
-[MIT](LICENSE) — Centroid Foundry
+MIT — see [LICENSE](./LICENSE).
